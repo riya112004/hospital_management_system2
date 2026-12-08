@@ -11,7 +11,7 @@ from starlette.middleware.wsgi import WSGIMiddleware
 ROOT_DIR = Path(__file__).resolve().parent
 load_dotenv(ROOT_DIR / ".env")
 
-CLINICAL_DIR = ROOT_DIR / "Hospital managemnt system" / "clinical-notes"
+CLINICAL_DIR = ROOT_DIR / "clinical-notes"
 LAB_DIR = ROOT_DIR / "lab assistant"
 APPOINTMENT_DIR = ROOT_DIR / "appoinment"
 
