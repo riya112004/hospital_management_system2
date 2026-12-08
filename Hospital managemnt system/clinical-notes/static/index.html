@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Record Hindi or English audio and see its transcript."
+    />
+    <title>Hindi and English Transcription</title>
+    <link rel="stylesheet" href="/static/css/app.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">Audio transcription</p>
+        <h1>Hindi and English Transcription</h1>
+        <p>Record speech, then get its transcript. Audio is processed locally and not saved.</p>
+      </header>
+
+      <section class="recorder" aria-label="Audio recorder">
+        <label for="language">Spoken language</label>
+        <select id="language">
+          <option value="auto">Auto-detect Hindi or English</option>
+          <option value="hi">Hindi</option>
+          <option value="en">English</option>
+        </select>
+
+        <div class="controls">
+          <button id="start" type="button">Start recording</button>
+          <button id="stop" type="button" disabled>Stop and transcribe</button>
+        </div>
+        <p id="status" role="status" aria-live="polite">Ready to record</p>
+
+        <label for="transcript">Transcript</label>
+        <textarea
+          id="transcript"
+          rows="10"
+          readonly
+          placeholder="Your transcript will appear here after you stop recording."
+          aria-live="polite"
+        ></textarea>
+      </section>
+    </main>
+    <script src="/static/js/transcription.js"></script>
+  </body>
+</html>
