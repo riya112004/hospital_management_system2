@@ -15,7 +15,7 @@
       <header>
         <p class="eyebrow">Audio transcription</p>
         <h1>Hindi and English Transcription</h1>
-        <p>Record speech, then get its transcript. Audio is processed locally and not saved.</p>
+        <p>Record speech, then get its transcript. Audio is processed locally and saved on the server with its transcript.</p>
       </header>
 
       <section class="recorder" aria-label="Audio recorder">
@@ -40,6 +40,11 @@
           placeholder="Your transcript will appear here after you stop recording."
           aria-live="polite"
         ></textarea>
+
+        <div id="playback" class="playback" hidden>
+          <label for="recording-audio">Saved recording</label>
+          <audio id="recording-audio" controls preload="metadata"></audio>
+        </div>
       </section>
     </main>
     <script src="/static/js/transcription.js"></script>

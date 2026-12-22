@@ -4,6 +4,13 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
+# Recording metadata and transcripts stay private, outside the static folder.
+RECORDINGS_DIR = Path(
+    os.environ.get("CLINICAL_RECORDINGS_DIR", APP_DIR / "data" / "recordings")
+)
+# Audio is stored under the existing /static mount so the UI can play it back.
+RECORDINGS_AUDIO_DIR = STATIC_DIR / "recordings"
+RECORDINGS_AUDIO_URL = "/static/recordings"
 
 APP_TITLE = "Hindi and English Transcription"
 APP_DESCRIPTION = "Record audio and transcribe it locally."

@@ -3,6 +3,8 @@ const stopButton = document.querySelector("#stop");
 const languageSelect = document.querySelector("#language");
 const statusText = document.querySelector("#status");
 const transcriptBox = document.querySelector("#transcript");
+const playback = document.querySelector("#playback");
+const recordingAudio = document.querySelector("#recording-audio");
 
 let mediaRecorder;
 let mediaStream;
@@ -26,6 +28,19 @@ function getAudioExtension(mimeType) {
   if (mimeType.includes("aac")) return "aac";
   if (mimeType.includes("flac")) return "flac";
   return "webm";
+}
+
+function showSavedRecording(audioUrl) {
+  if (!audioUrl) return;
+  recordingAudio.src = audioUrl;
+  playback.hidden = false;
+}
+
+function hideSavedRecording() {
+  recordingAudio.pause();
+  recordingAudio.removeAttribute("src");
+  recordingAudio.load();
+  playback.hidden = true;
 }
 
 async function getErrorMessage(response) {
@@ -58,6 +73,7 @@ async function transcribeRecording(blob) {
 
   const result = await response.json();
   transcriptBox.value = result.text || "";
+  showSavedRecording(result.audio_url);
   setStatus(
     result.text
       ? `Transcription complete (${result.language || "language unknown"}).`
@@ -86,6 +102,7 @@ async function startRecording() {
       : new MediaRecorder(mediaStream);
     audioChunks = [];
     transcriptBox.value = "";
+    hideSavedRecording();
 
     mediaRecorder.addEventListener("dataavailable", (event) => {
       if (event.data.size > 0) audioChunks.push(event.data);

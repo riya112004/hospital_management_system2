@@ -76,6 +76,19 @@ textarea {
   line-height: 1.55;
 }
 
+.playback {
+  display: grid;
+  gap: 8px;
+}
+
+.playback[hidden] {
+  display: none;
+}
+
+.playback audio {
+  width: 100%;
+}
+
 select:focus-visible,
 textarea:focus-visible,
 button:focus-visible {
