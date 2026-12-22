@@ -1,5 +1,6 @@
+from contextlib import asynccontextmanager
 import os
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
@@ -8,7 +9,15 @@ import recordings
 import transcription
 
 
-router = APIRouter()
+@asynccontextmanager
+async def preload_models(_app):
+    # Load the models in the background at startup, so the server starts at
+    # once and the first transcription does not pay the loading time.
+    transcription.start_preloading()
+    yield
+
+
+router = APIRouter(lifespan=preload_models)
 
 
 @router.post(
@@ -50,18 +59,14 @@ def transcribe_upload(
             raise
         os.replace(partial_path, audio_path)
 
-        metadata: dict[str, Any] = {
-            "recording_id": recording_id,
-            "created_at": recordings.utc_now(),
-            "audio_file": audio_path.name,
-            "audio_url": recordings.audio_url(audio_path),
-            "content_type": content_type,
-            "size_bytes": size_bytes,
-            "requested_language": language,
-            "status": "transcribing",
-            "language": None,
-            "text": None,
-        }
+        metadata = recordings.new_metadata(
+            recording_id,
+            audio_path,
+            content_type=content_type,
+            size_bytes=size_bytes,
+            requested_language=language,
+            status="transcribing",
+        )
         recordings.write_metadata(metadata_path, metadata)
 
         selected_language = None if language == "auto" else language
@@ -72,12 +77,12 @@ def transcribe_upload(
             )
         except Exception as error:
             # Keep the saved audio so the recording is not lost.
-            metadata.update(
+            recordings.finish_metadata(
+                metadata_path,
+                metadata,
                 status="failed",
                 error=type(error).__name__,
-                completed_at=recordings.utc_now(),
             )
-            recordings.write_metadata(metadata_path, metadata)
             if isinstance(error, OSError):
                 raise HTTPException(
                     status_code=503,
@@ -88,13 +93,13 @@ def transcribe_upload(
                 ) from error
             raise
 
-        metadata.update(
+        recordings.finish_metadata(
+            metadata_path,
+            metadata,
             status="completed",
-            language=detected_language,
             text=text,
-            completed_at=recordings.utc_now(),
+            language=detected_language,
         )
-        recordings.write_metadata(metadata_path, metadata)
         return {
             "text": text,
             "language": detected_language,

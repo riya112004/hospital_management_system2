@@ -6,9 +6,15 @@ const transcriptBox = document.querySelector("#transcript");
 const playback = document.querySelector("#playback");
 const recordingAudio = document.querySelector("#recording-audio");
 
-let mediaRecorder;
 let mediaStream;
-let audioChunks = [];
+let audioContext;
+let sourceNode;
+let workletNode;
+let socket;
+let completed = false;
+// Batches in order: provisional text first, replaced when final.
+let batches = [];
+let partialText = "";
 
 function setStatus(message, state = "ready") {
   statusText.textContent = message;
@@ -16,18 +22,14 @@ function setStatus(message, state = "ready") {
 }
 
 function stopMicrophone() {
+  sourceNode?.disconnect();
+  workletNode?.disconnect();
   mediaStream?.getTracks().forEach((track) => track.stop());
+  void audioContext?.close();
   mediaStream = undefined;
-}
-
-function getAudioExtension(mimeType) {
-  if (mimeType.includes("ogg")) return "ogg";
-  if (mimeType.includes("mp4")) return "m4a";
-  if (mimeType.includes("mpeg")) return "mp3";
-  if (mimeType.includes("wav")) return "wav";
-  if (mimeType.includes("aac")) return "aac";
-  if (mimeType.includes("flac")) return "flac";
-  return "webm";
+  audioContext = undefined;
+  sourceNode = undefined;
+  workletNode = undefined;
 }
 
 function showSavedRecording(audioUrl) {
@@ -43,103 +45,105 @@ function hideSavedRecording() {
   playback.hidden = true;
 }
 
-async function getErrorMessage(response) {
-  try {
-    const body = await response.json();
-    if (typeof body.detail === "string") return body.detail;
-  } catch {
-    return `Server returned HTTP ${response.status}.`;
+function renderTranscript() {
+  const parts = [];
+  for (const batch of batches) {
+    if (!batch?.text) continue;
+    const span = document.createElement("span");
+    span.className = batch.final ? "final" : "pending";
+    span.textContent = `${batch.text} `;
+    parts.push(span);
   }
-  return `Server returned HTTP ${response.status}.`;
+  if (partialText) {
+    const span = document.createElement("span");
+    span.className = "partial";
+    span.textContent = partialText;
+    parts.push(span);
+  }
+  transcriptBox.replaceChildren(...parts);
+  transcriptBox.scrollTop = transcriptBox.scrollHeight;
 }
 
-async function transcribeRecording(blob) {
-  setStatus("Transcribing audio locally. Please wait...", "working");
-  const formData = new FormData();
-  const extension = getAudioExtension(blob.type);
-  formData.append(
-    "file",
-    new File([blob], `recording.${extension}`, {
-      type: blob.type || "audio/webm",
-    }),
-  );
-  formData.append("language", languageSelect.value);
+function resetControls() {
+  stopMicrophone();
+  startButton.disabled = false;
+  stopButton.disabled = true;
+}
 
-  const response = await fetch("/api/transcribe", {
-    method: "POST",
-    body: formData,
+function handleMessage(message) {
+  switch (message.type) {
+    case "pending":
+      // The new batch includes the words the partial text showed.
+      batches[message.seq] = { text: message.text, final: false };
+      partialText = "";
+      break;
+    case "final":
+      batches[message.seq] = { text: message.text, final: true };
+      break;
+    case "partial":
+      partialText = message.text;
+      break;
+    case "complete":
+      completed = true;
+      batches = [{ text: message.text, final: true }];
+      partialText = "";
+      showSavedRecording(message.audio_url);
+      setStatus(
+        message.text
+          ? `Transcription complete (${message.language || "language unknown"}).`
+          : "No speech was detected.",
+      );
+      break;
+    case "error":
+      setStatus(message.detail, "error");
+      return;
+    default:
+      return;
+  }
+  renderTranscript();
+}
+
+function openSocket() {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(`${protocol}//${window.location.host}/api/transcribe/stream`);
+  ws.binaryType = "arraybuffer";
+  return new Promise((resolve, reject) => {
+    ws.addEventListener("open", () => resolve(ws), { once: true });
+    ws.addEventListener(
+      "error",
+      () => reject(new Error("could not connect to the transcription server")),
+      { once: true },
+    );
   });
-  if (!response.ok) throw new Error(await getErrorMessage(response));
-
-  const result = await response.json();
-  transcriptBox.value = result.text || "";
-  showSavedRecording(result.audio_url);
-  setStatus(
-    result.text
-      ? `Transcription complete (${result.language || "language unknown"}).`
-      : "No speech was detected.",
-  );
 }
 
 async function startRecording() {
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-    setStatus("Audio recording is not supported in this browser.", "error");
+  if (
+    !navigator.mediaDevices?.getUserMedia ||
+    typeof AudioWorkletNode === "undefined" ||
+    typeof WebSocket === "undefined"
+  ) {
+    setStatus("Live transcription is not supported in this browser.", "error");
     return;
   }
 
   startButton.disabled = true;
   setStatus("Requesting microphone access...");
   try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/ogg;codecs=opus",
-      "audio/mp4",
-    ].find((type) => MediaRecorder.isTypeSupported(type));
-    mediaRecorder = mimeType
-      ? new MediaRecorder(mediaStream, { mimeType })
-      : new MediaRecorder(mediaStream);
-    audioChunks = [];
-    transcriptBox.value = "";
-    hideSavedRecording();
-
-    mediaRecorder.addEventListener("dataavailable", (event) => {
-      if (event.data.size > 0) audioChunks.push(event.data);
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
     });
-    mediaRecorder.addEventListener("error", () => {
-      stopMicrophone();
-      startButton.disabled = false;
-      stopButton.disabled = true;
-      setStatus("Recording failed. Please try again.", "error");
-    });
-    mediaRecorder.addEventListener("stop", async () => {
-      stopMicrophone();
-      stopButton.disabled = true;
-      const blob = new Blob(audioChunks, {
-        type: mediaRecorder.mimeType || "audio/webm",
-      });
-      audioChunks = [];
-      if (blob.size === 0) {
-        startButton.disabled = false;
-        setStatus("No audio was captured. Please try again.", "error");
-        return;
-      }
-
-      try {
-        await transcribeRecording(blob);
-      } catch (error) {
-        setStatus(`Could not transcribe audio: ${error.message}`, "error");
-      } finally {
-        startButton.disabled = false;
-      }
-    });
-    mediaRecorder.start();
-    stopButton.disabled = false;
-    setStatus("Recording...");
+    audioContext = new AudioContext();
+    await audioContext.audioWorklet.addModule("/static/js/pcm-worklet.js");
+    socket = await openSocket();
   } catch (error) {
-    stopMicrophone();
-    startButton.disabled = false;
+    resetControls();
+    socket?.close();
     const message =
       error.name === "NotAllowedError"
         ? "Microphone access was denied. Allow access and try again."
@@ -147,7 +151,43 @@ async function startRecording() {
           ? "No microphone was found."
           : `Could not start recording: ${error.message}`;
     setStatus(message, "error");
+    return;
   }
+
+  const ws = socket;
+  completed = false;
+  batches = [];
+  partialText = "";
+  renderTranscript();
+  hideSavedRecording();
+
+  ws.addEventListener("message", (event) => handleMessage(JSON.parse(event.data)));
+  ws.addEventListener("close", () => {
+    if (!completed && statusText.dataset.state !== "error") {
+      setStatus("The connection to the server was lost. The audio so far was saved.", "error");
+    }
+    resetControls();
+  });
+  ws.send(JSON.stringify({ type: "start", language: languageSelect.value }));
+
+  sourceNode = audioContext.createMediaStreamSource(mediaStream);
+  workletNode = new AudioWorkletNode(audioContext, "pcm-capture");
+  workletNode.port.onmessage = (event) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (event.data === "flushed") {
+      // All audio has been sent: ask the server to finish.
+      ws.send(JSON.stringify({ type: "stop" }));
+      stopMicrophone();
+    } else {
+      ws.send(event.data);
+    }
+  };
+  sourceNode.connect(workletNode);
+  // The node outputs silence; connecting it keeps the browser processing it.
+  workletNode.connect(audioContext.destination);
+
+  stopButton.disabled = false;
+  setStatus("Listening... words appear as you speak.");
 }
 
 startButton.addEventListener("click", () => {
@@ -155,13 +195,13 @@ startButton.addEventListener("click", () => {
 });
 
 stopButton.addEventListener("click", () => {
-  if (mediaRecorder?.state !== "recording") return;
+  if (!workletNode) return;
   stopButton.disabled = true;
-  setStatus("Preparing audio...");
-  mediaRecorder.stop();
+  setStatus("Finishing the transcript...", "working");
+  workletNode.port.postMessage("flush");
 });
 
 window.addEventListener("beforeunload", () => {
-  if (mediaRecorder?.state === "recording") mediaRecorder.stop();
   stopMicrophone();
+  socket?.close();
 });

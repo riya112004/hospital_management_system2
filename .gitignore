@@ -3,3 +3,4 @@
 __pycache__/
 *.py[cod]
 /lab assistant/.github/modernize/.runtime/agent-hooks/*
+.models/

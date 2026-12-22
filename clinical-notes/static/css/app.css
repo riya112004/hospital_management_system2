@@ -55,12 +55,17 @@ header p:last-child {
   box-shadow: 0 18px 50px rgb(34 67 79 / 9%);
 }
 
-label {
+label,
+.label {
   font-weight: 650;
 }
 
+.label {
+  margin: 0;
+}
+
 select,
-textarea {
+.transcript {
   width: 100%;
   padding: 11px 12px;
   border: 1px solid #cbd9dc;
@@ -70,10 +75,27 @@ textarea {
   font: inherit;
 }
 
-textarea {
+.transcript {
   min-height: 190px;
-  resize: vertical;
+  max-height: 420px;
+  overflow-y: auto;
   line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.transcript:empty::before {
+  content: attr(data-placeholder);
+  color: #8a99a3;
+}
+
+/* Provisional words from the fast model, replaced when the batch is final. */
+.transcript .pending,
+.transcript .partial {
+  color: #6b7c88;
+}
+
+.transcript .partial {
+  font-style: italic;
 }
 
 .playback {
@@ -90,7 +112,7 @@ textarea {
 }
 
 select:focus-visible,
-textarea:focus-visible,
+.transcript:focus-visible,
 button:focus-visible {
   outline: 3px solid #72c9bf;
   outline-offset: 2px;

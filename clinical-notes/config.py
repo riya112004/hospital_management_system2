@@ -16,10 +16,55 @@ APP_TITLE = "Hindi and English Transcription"
 APP_DESCRIPTION = "Record audio and transcribe it locally."
 MAX_AUDIO_BYTES = 100 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
-WHISPER_MODEL_SIZE = "small"
+# Whisper large-v3 gives the final text: it handles Hindi, Hinglish and English
+# medical terms far better than "small", at a higher CPU and RAM cost.
+WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "large-v3")
+# Models are downloaded to and loaded from this folder.
+MODEL_DIR = Path(os.environ.get("CLINICAL_MODEL_DIR", APP_DIR.parent / ".models"))
 WHISPER_CPU_THREADS = os.cpu_count() or 4
-FINAL_BEAM_SIZE = int(os.environ.get("FINAL_BEAM_SIZE", "5"))
-HINDI_PROMPT = "Hindi conversation with occasional English words."
+# Greedy decoding: beam search multiplies large-v3's CPU cost on Hindi.
+FINAL_BEAM_SIZE = int(os.environ.get("FINAL_BEAM_SIZE", "1"))
+# Uploaded files are split by voice activity and decoded in batches.
+UPLOAD_BATCH_SIZE = int(os.environ.get("UPLOAD_BATCH_SIZE", "4"))
+# Written the way the transcript should look: Hindi in Devanagari, medicine
+# and test names in English. Whisper continues in the style of its prompt.
+# Devanagari costs about one token per character and Whisper allows only 448
+# tokens for prompt plus output, so the prompt is kept short.
+HINDI_PROMPT = "डॉक्टर और मरीज़ की बातचीत। दवाई जैसे Paracetamol।"
+# With language "auto", English is used only when it clearly dominates the
+# speech; mixed Hindi-English speech is transcribed as Hindi. Whisper never
+# picks a third language.
+ENGLISH_SHARE_THRESHOLD = float(os.environ.get("ENGLISH_SHARE_THRESHOLD", "0.8"))
+# Hindi needs about 11 Whisper tokens per second of speech (99th percentile:
+# 21). Capping output well above that stops runaway repetition loops.
+MAX_TOKENS_PER_SECOND = 25
+
+
+def _env_float(name: str, default: float) -> float:
+    return float(os.environ.get(name, default))
+
+
+# Real-time streaming. The browser sends 16 kHz mono 16-bit PCM over WebSocket.
+STREAM_SAMPLE_RATE = 16000
+# A fast model shows provisional words while the user speaks. On a 4-core
+# CPU "tiny" shows words within a few seconds; "base" is more accurate but
+# about twice as slow. The final text always comes from WHISPER_MODEL_SIZE.
+PARTIAL_MODEL_SIZE = "tiny"        # provisional transcription
+PARTIAL_CPU_THREADS = int(os.environ.get("PARTIAL_CPU_THREADS", "2"))
+# The accurate model replaces them, one batch of speech at a time.
+STREAM_FINAL_BEAM_SIZE = int(os.environ.get("STREAM_FINAL_BEAM_SIZE", "1"))
+# Re-run the provisional pass after at least this much new audio.
+PARTIAL_STEP_SECONDS = _env_float("PARTIAL_STEP_SECONDS", 0.5)
+# Batches end at pauses. Whisper decodes up to 30 s at a time, so longer
+# batches use the CPU better; shorter ones return final text sooner.
+BATCH_TARGET_SECONDS = _env_float("BATCH_TARGET_SECONDS", 12.0)
+BATCH_MAX_SECONDS = _env_float("BATCH_MAX_SECONDS", 28.0)
+# A gap at least this long is a safe place to cut between words.
+MIN_PAUSE_SECONDS = _env_float("MIN_PAUSE_SECONDS", 0.5)
+# After a pause this long, finalize what was said even if the batch is short.
+LONG_PAUSE_SECONDS = _env_float("LONG_PAUSE_SECONDS", 1.0)
+# Earlier final text passed as context; short, to leave room for new text.
+PROMPT_CONTEXT_CHARS = 60
 
 ALLOWED_AUDIO_TYPES = {
     "audio/aac": "aac",

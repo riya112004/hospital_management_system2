@@ -169,6 +169,10 @@ async def generate_doctor_summary(
         raise AIConfigurationError(
             "Groq rejected the API key. Check GROQ_API_KEY."
         )
+    if response.status_code == 413:
+        raise AIInputTooLargeError(
+            "The extracted report context is too large to analyze in one request."
+        )
     if response.is_error:
         raise AISummaryError(
             f"Groq summary request failed with HTTP {response.status_code}."

@@ -27,9 +27,15 @@ def _parse_free_text_result_line(line: str) -> StructuredLabResult | None:
                 return None
             test_name = cleaned[:value_match.start()].strip(" :|-")
             unit = cleaned[value_match.end():].strip(" ()")
-            if not test_name or _normalize_key(test_name) in {
-                _normalize_key(label) for label in lab_config.REPORT_HEADER_LABELS
-            }:
+            if (
+                not test_name
+                or _normalize_key(test_name)
+                in {
+                    _normalize_key(label)
+                    for label in lab_config.REPORT_HEADER_LABELS
+                }
+                or len(unit) > 40
+            ):
                 return None
             return StructuredLabResult(
                 test_name=test_name,
@@ -44,6 +50,8 @@ def _parse_free_text_result_line(line: str) -> StructuredLabResult | None:
             result_range = previous_range.group(0).strip()
             test_name = cleaned[:previous_range.start()].strip(" :|-")
             unit = cleaned[previous_range.end():reference_match.start()].strip()
+            if len(unit) > 40:
+                return None
             return StructuredLabResult(
                 test_name=test_name,
                 value=result_range,
@@ -63,6 +71,8 @@ def _parse_free_text_result_line(line: str) -> StructuredLabResult | None:
             before_reference[value_match.end():].strip(" ()"),
             flags=re.IGNORECASE,
         ).strip()
+        if len(unit) > 40:
+            return None
         return StructuredLabResult(
             test_name=test_name,
             value=raw_value,
@@ -103,10 +113,13 @@ def _parse_free_text_result_line(line: str) -> StructuredLabResult | None:
         ).strip()
     else:
         value = result_text
+    unit_text = unit_text.strip()
+    if len(unit_text) > 40:
+        return None
     return StructuredLabResult(
         test_name=test_name,
         value=value.strip(),
-        unit=unit_text.strip() or None,
+        unit=unit_text or None,
         reference_range=reference_range,
         flag="PENDING_RANGE",
     )

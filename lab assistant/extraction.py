@@ -182,26 +182,33 @@ def extract_pdf(data: bytes, progress: ProgressCallback) -> ExtractionResult:
 def _extract_pdf_pypdf(data: bytes, progress: ProgressCallback) -> ExtractionResult:
     try:
         from pypdf import PdfReader
+        from pypdf.errors import PdfReadError
     except Exception as error:
         raise ExtractionError("No PDF text extractor is installed") from error
 
-    reader = PdfReader(io.BytesIO(data))
-    chunks: list[str] = []
-    for page_index, page in enumerate(reader.pages, start=1):
-        progress(
-            int(page_index / max(1, len(reader.pages)) * 100),
-            f"Reading page {page_index} of {len(reader.pages)}",
-        )
-        text = (page.extract_text() or "").strip()
-        if text:
-            chunks.append(f"\n[Page {page_index}]\n{text}")
-        else:
-            chunks.append(
-                f"\n[Page {page_index}]\n"
-                "[Scanned page: OCR requires PyMuPDF/page rendering support]"
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        chunks: list[str] = []
+        for page_index, page in enumerate(reader.pages, start=1):
+            progress(
+                int(page_index / max(1, len(reader.pages)) * 100),
+                f"Reading page {page_index} of {len(reader.pages)}",
             )
-    if not chunks:
-        raise ExtractionError("The PDF contains no readable pages")
+            text = (page.extract_text() or "").strip()
+            if text:
+                chunks.append(f"\n[Page {page_index}]\n{text}")
+            else:
+                chunks.append(
+                    f"\n[Page {page_index}]\n"
+                    "[Scanned page: OCR requires PyMuPDF/page rendering support]"
+                )
+        if not chunks:
+            raise ExtractionError("The PDF contains no readable pages")
+    except PdfReadError as error:
+        raise ExtractionError(
+            "The uploaded PDF is invalid or could not be read"
+        ) from error
+
     return ExtractionResult(
         text="\n".join(chunks).strip(),
         pages=len(reader.pages),
@@ -214,46 +221,51 @@ def _extract_pdf_pymupdf(data: bytes, progress: ProgressCallback) -> ExtractionR
     ocr_used = False
     engine: str | None = None
 
-    with fitz.open(stream=data, filetype="pdf") as document:
-        page_count = document.page_count
-        for page_index, page in enumerate(document, start=1):
-            progress(
-                int(page_index / page_count * 100),
-                f"Reading page {page_index} of {page_count}",
-            )
-            page_words = page.get_text("words", sort=True)
-            native_words = [
-                (float(word[0]), float(word[1]), float(word[2]), float(word[3]), str(word[4]))
-                for word in page_words
-            ]
-            native_text = (
-                _format_layout_rows(native_words).strip()
-                if native_words
-                else page.get_text("text", sort=True).strip()
-            )
+    try:
+        with fitz.open(stream=data, filetype="pdf") as document:
+            page_count = document.page_count
+            for page_index, page in enumerate(document, start=1):
+                progress(
+                    int(page_index / page_count * 100),
+                    f"Reading page {page_index} of {page_count}",
+                )
+                page_words = page.get_text("words", sort=True)
+                native_words = [
+                    (float(word[0]), float(word[1]), float(word[2]), float(word[3]), str(word[4]))
+                    for word in page_words
+                ]
+                native_text = (
+                    _format_layout_rows(native_words).strip()
+                    if native_words
+                    else page.get_text("text", sort=True).strip()
+                )
 
-            if native_text:
+                if native_text:
+                    chunks.append(
+                        f"\n[Page {page_index}]\n"
+                        f"{native_text}"
+                    )
+                    continue
+
+                progress(
+                    int(page_index / page_count * 100),
+                    f"Running OCR on page {page_index} of {page_count}",
+                )
+                pixmap = page.get_pixmap(
+                    matrix=fitz.Matrix(3, 3),
+                    colorspace=fitz.csRGB,
+                    alpha=False,
+                )
+                ocr_text, engine = ocr_image(pixmap.tobytes("png"))
+                ocr_used = True
                 chunks.append(
                     f"\n[Page {page_index}]\n"
-                    f"{native_text}"
+                    f"{ocr_text}"
                 )
-                continue
-
-            progress(
-                int(page_index / page_count * 100),
-                f"Running OCR on page {page_index} of {page_count}",
-            )
-            pixmap = page.get_pixmap(
-                matrix=fitz.Matrix(3, 3),
-                colorspace=fitz.csRGB,
-                alpha=False,
-            )
-            ocr_text, engine = ocr_image(pixmap.tobytes("png"))
-            ocr_used = True
-            chunks.append(
-                f"\n[Page {page_index}]\n"
-                f"{ocr_text}"
-            )
+    except fitz.FileDataError as error:
+        raise ExtractionError(
+            "The uploaded PDF is invalid or could not be read"
+        ) from error
 
     return ExtractionResult(
         text="\n".join(chunks).strip(),
