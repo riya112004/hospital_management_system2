@@ -1,0 +1,34 @@
+{
+  "age": 34,
+  "gender": "Male",
+  "knownAllergies": "None",
+  "admissionDate": "22-12-2026",
+  "dischargeDate": "23-12-2026",
+  "dischargeOutcome": "Recovered",
+  "presentingComplaints": "Fever with chills for 3 days",
+  "pastMedicalHistory": "None",
+  "examinationFindings": "Conscious and oriented; chest clear",
+  "diagnosis": "Acute viral fever",
+  "vitalsAtAdmission": {"temperature": "102°F", "pulse": 108, "bp": "118/76"},
+  "vitalsAtDischarge": {"temperature": "98.4°F", "pulse": 82, "bp": "120/80"},
+  "investigations": [
+    {"name": "CBC", "result": "Within normal limits"},
+    {"name": "LFT", "result": "Within normal limits"}
+  ],
+  "treatmentGiven": ["IV fluids", "Paracetamol 650mg"],
+  "procedures": "",
+  "courseInHospital": "Treated with IV fluids and antipyretics",
+  "conditionAtDischarge": "Stable",
+  "dischargeMedicines": [
+    {
+      "name": "Paracetamol 650mg",
+      "dosage": "1 tablet",
+      "frequency": "1-0-1",
+      "duration": "5 days",
+      "instructions": "After food"
+    }
+  ],
+  "advice": "",
+  "followUp": "After 7 days",
+  "additionalNotes": ""
+}

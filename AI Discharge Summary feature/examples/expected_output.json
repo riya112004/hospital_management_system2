@@ -1,0 +1,25 @@
+{
+  "presentingComplaints": "Fever with chills for 3 days.",
+  "historyAndExamination": "34-year-old male with no significant past medical history and no known allergies. On examination, conscious and oriented; chest clear.",
+  "finalDiagnosis": "Acute viral fever",
+  "keyInvestigations": "CBC: within normal limits. LFT: within normal limits.",
+  "procedures": "None",
+  "treatmentGiven": "IV fluids and Paracetamol 650mg.",
+  "courseInHospital": "Admitted on 22-12-2026 with a temperature of 102°F, pulse 108 and BP 118/76. Treated with IV fluids and antipyretics. At discharge on 23-12-2026, temperature was 98.4°F, pulse 82 and BP 120/80.",
+  "conditionAtDischarge": "Stable",
+  "dischargeOutcome": "Recovered",
+  "dischargeMedicines": [
+    {
+      "name": "Paracetamol 650mg",
+      "dosage": "1 tablet",
+      "frequency": "1-0-1",
+      "duration": "5 days",
+      "instructions": "After food"
+    }
+  ],
+  "adviceAndDiet": "Rest, drink plenty of fluids and eat a light diet.",
+  "warningSigns": "Return immediately for persistent fever or vomiting, breathing difficulty, bleeding or drowsiness.",
+  "followUp": "After 7 days",
+  "aiSuggested": ["adviceAndDiet", "warningSigns"],
+  "missingInfo": []
+}
