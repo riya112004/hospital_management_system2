@@ -34,17 +34,24 @@ python ".\AI Discharge Summary feature\main.py" --input .\patient.json
 
 ## Frontend HTTP API
 
-Start the local API:
+Start the HMS application from the repository root:
 
 ```powershell
-python ".\AI Discharge Summary feature\server.py"
+uvicorn main:app --reload
 ```
 
-The server listens on `127.0.0.1:8000` and accepts one patient JSON object per
-`POST /api/discharge-summary`. Each request produces one summary for that input;
-it does not read or store other patient records. Omitted, null, blank, and empty
+The unified HMS app accepts one patient JSON object per `POST
+/api/discharge-summary`. Each request produces one summary for that input; it
+does not read or store other patient records. Omitted, null, blank, and empty
 fields are excluded from the model prompt, and `missingInfo` is returned as an
-empty array.
+empty array. The feature can also be run separately with
+`python ".\AI Discharge Summary feature\server.py"` if needed.
+
+Feature defaults (including the Qwen3 model, Ollama connection, API host/port,
+request path, and request size limit) are centralized in
+`discharge_summary/config.py`. Edit values there to change defaults.
+Environment variables such as `OLLAMA_MODEL` and `OLLAMA_HOST` override the
+corresponding defaults when the server starts.
 
 For a frontend hosted on a different origin, set
 `DISCHARGE_SUMMARY_CORS_ORIGINS` to its exact origin (comma-separated for

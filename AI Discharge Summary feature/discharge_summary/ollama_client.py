@@ -1,29 +1,42 @@
 """Ollama HTTP client and response JSON parsing."""
 
 import json
-import os
 import re
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from .config import (
+    MAX_ERROR_DETAIL_LENGTH,
+    OLLAMA_CHAT_ENDPOINT,
+    OLLAMA_RESPONSE_FORMAT,
+    OLLAMA_STREAM,
+    OLLAMA_TEMPERATURE,
+    OLLAMA_THINK,
+    get_ollama_host,
+    get_ollama_model,
+    get_ollama_timeout,
+)
 from .models import AIProcessingError
 
 
 def process_with_ollama(prompt, model=None, host=None, timeout=None):
     """Send a non-streaming JSON-mode chat request to a local Ollama server."""
-    selected_model = model or os.environ.get("OLLAMA_MODEL", "qwen3:0.6b")
-    selected_host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
-    selected_timeout = timeout or float(os.environ.get("OLLAMA_TIMEOUT_SECONDS", "120"))
+    try:
+        selected_model = get_ollama_model(model)
+        selected_host = get_ollama_host(host)
+        selected_timeout = get_ollama_timeout(timeout)
+    except ValueError as exc:
+        raise AIProcessingError(str(exc)) from exc
     payload = {
         "model": selected_model,
         "messages": [{"role": "user", "content": prompt}],
-        "stream": False,
-        "format": "json",
-        "think": False,
-        "options": {"temperature": 0.1},
+        "stream": OLLAMA_STREAM,
+        "format": OLLAMA_RESPONSE_FORMAT,
+        "think": OLLAMA_THINK,
+        "options": {"temperature": OLLAMA_TEMPERATURE},
     }
     request = Request(
-        selected_host + "/api/chat",
+        selected_host + OLLAMA_CHAT_ENDPOINT,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -41,7 +54,7 @@ def process_with_ollama(prompt, model=None, host=None, timeout=None):
             else:
                 if isinstance(error_payload, dict) and isinstance(error_payload.get("error"), str):
                     detail = error_payload["error"]
-            detail = detail[:500]
+            detail = detail[:MAX_ERROR_DETAIL_LENGTH]
         raise AIProcessingError(
             f"Ollama returned HTTP {exc.code} while generating the summary."
             + (f": {detail}" if detail else "")

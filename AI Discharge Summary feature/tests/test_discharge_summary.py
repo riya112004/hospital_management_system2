@@ -1,4 +1,7 @@
 import json
+import importlib
+import os
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -6,10 +9,20 @@ from http.server import ThreadingHTTPServer
 from io import BytesIO
 from unittest.mock import MagicMock
 from unittest.mock import patch
+from fastapi.testclient import TestClient
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from discharge_summary.http_api import DischargeSummaryHandler
+from discharge_summary.config import (
+    API_HOST,
+    API_ENDPOINT_PATH,
+    API_PORT,
+    OLLAMA_MODEL,
+    get_api_host,
+    get_api_port,
+    get_ollama_model,
+)
 from discharge_summary.models import (
     OUTPUT_KEYS,
     DischargeSummaryError,
@@ -76,6 +89,17 @@ class DischargeSummaryTests(unittest.TestCase):
             "aiSuggested": [],
             "missingInfo": [],
         }
+
+    def test_config_provides_defaults_and_environment_overrides(self):
+        self.assertEqual(OLLAMA_MODEL, "qwen3:0.6b")
+        self.assertEqual(get_api_host(), API_HOST)
+        self.assertEqual(get_api_port(), API_PORT)
+        with patch.dict(os.environ, {
+            "OLLAMA_MODEL": "qwen3:1.7b",
+            "DISCHARGE_SUMMARY_PORT": "8123",
+        }):
+            self.assertEqual(get_ollama_model(), "qwen3:1.7b")
+            self.assertEqual(get_api_port(), 8123)
 
     def test_validates_input_and_removes_blank_values_for_prompt(self):
         patient = dict(self.patient)
@@ -222,7 +246,7 @@ class DischargeSummaryTests(unittest.TestCase):
         thread.start()
         try:
             request = Request(
-                f"http://127.0.0.1:{server.server_port}/api/discharge-summary",
+                f"http://127.0.0.1:{server.server_port}{API_ENDPOINT_PATH}",
                 data=json.dumps(self.patient).encode("utf-8"),
                 headers={"Content-Type": "application/json"},
                 method="POST",
@@ -239,6 +263,37 @@ class DischargeSummaryTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=5)
+
+    def test_hms_main_app_exposes_discharge_summary_endpoint(self):
+        project_root = str(Path(__file__).resolve().parents[2])
+        if project_root not in sys.path:
+            sys.path.insert(0, project_root)
+        hms_main = importlib.import_module("main")
+        client = TestClient(hms_main.app)
+
+        with patch.object(
+            hms_main,
+            "generate_discharge_summary",
+            return_value={"finalDiagnosis": "Bronchitis"},
+        ):
+            success = client.post(
+                API_ENDPOINT_PATH,
+                json={"diagnosis": "Bronchitis"},
+            )
+            invalid_json = client.post(
+                API_ENDPOINT_PATH,
+                content=b"{",
+                headers={"Content-Type": "application/json"},
+            )
+        invalid_input = client.post(
+            API_ENDPOINT_PATH,
+            json={"unexpected": "value"},
+        )
+
+        self.assertEqual(success.status_code, 200)
+        self.assertEqual(success.json(), {"finalDiagnosis": "Bronchitis"})
+        self.assertEqual(invalid_json.status_code, 400)
+        self.assertEqual(invalid_input.status_code, 422)
 
     def test_invalid_model_json_is_reported(self):
         with self.assertRaises(DischargeSummaryError):

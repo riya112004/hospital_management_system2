@@ -1,23 +1,19 @@
 """HTTP endpoint for a frontend to submit one patient's discharge data."""
 
 import json
-import os
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
+from .config import API_ENDPOINT_PATH, MAX_REQUEST_BYTES, get_cors_origins
 from .models import AIProcessingError, InputValidationError
 from .service import generate_discharge_summary
-
-
-ENDPOINT_PATH = "/api/discharge-summary"
-MAX_REQUEST_BYTES = 1_048_576
 
 
 class DischargeSummaryHandler(BaseHTTPRequestHandler):
     """Handle a single JSON payload and return its generated summary."""
 
     def do_OPTIONS(self):
-        if urlsplit(self.path).path != ENDPOINT_PATH:
+        if urlsplit(self.path).path != API_ENDPOINT_PATH:
             self._send_json(404, {"error": "Endpoint not found."})
             return
         if not self._origin_is_allowed():
@@ -31,7 +27,7 @@ class DischargeSummaryHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if urlsplit(self.path).path != ENDPOINT_PATH:
+        if urlsplit(self.path).path != API_ENDPOINT_PATH:
             self._send_json(404, {"error": "Endpoint not found."})
             return
         if not self._origin_is_allowed():
@@ -87,12 +83,7 @@ class DischargeSummaryHandler(BaseHTTPRequestHandler):
         ):
             return True
 
-        configured_origins = {
-            entry.strip()
-            for entry in os.environ.get("DISCHARGE_SUMMARY_CORS_ORIGINS", "").split(",")
-            if entry.strip()
-        }
-        return origin in configured_origins
+        return origin in get_cors_origins()
 
     def _add_cors_headers(self):
         origin = self.headers.get("Origin")
