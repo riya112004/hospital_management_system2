@@ -8,8 +8,15 @@ Protocol:
 3. The client sends {"type": "stop"}. The server finishes the remaining
    batches and replies, like POST /api/transcribe, with
    {"type": "complete", "text", "language", "recording_id", "audio_url"}.
+4. If the transcript has text, the server sends {"type": "summary_pending"}
+   and then either {"type": "summary", "summary": {...}} (see
+   consultation_summary for its shape) or {"type": "summary_error",
+   "detail": ...}. The server then closes the connection.
 
-The audio is saved as WAV with its transcript, the same way uploads are.
+The audio is saved as WAV with its transcript, the same way uploads are,
+before "complete" is sent. The summary needs Ollama on this server with the
+model in config.SUMMARY_MODEL pulled; without it a summary_error is sent
+and the transcript is unaffected.
 """
 
 from __future__ import annotations
@@ -18,10 +25,11 @@ import asyncio
 import contextlib
 import json
 import logging
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+import consultation_summary
 from stream_session import StreamSession
 
 
@@ -40,6 +48,39 @@ async def _read_start(websocket: WebSocket) -> str | None:
         return None
     language = message.get("language", "auto")
     return language if language in LANGUAGES else None
+
+
+async def send_summary(
+    send: Callable[[dict[str, Any]], Awaitable[None]],
+    text: str,
+    summarise: Callable[[str], dict] | None = None,
+) -> None:
+    """Send a structured summary of the finished transcript.
+
+    Runs after "complete", so a slow or failed summary never delays or
+    affects the transcript and the saved recording.
+    """
+    if not text.strip() or not consultation_summary.SUMMARY_ENABLED:
+        return
+    summarise = summarise or consultation_summary.summarise
+    try:
+        await send({"type": "summary_pending"})
+        try:
+            summary = await asyncio.to_thread(summarise, text)
+            message = {"type": "summary", "summary": summary}
+        except consultation_summary.SummaryError as error:
+            message = {"type": "summary_error", "detail": str(error)}
+        except Exception:
+            logger.exception("Consultation summary failed")
+            message = {
+                "type": "summary_error",
+                "detail": "The summary could not be generated.",
+            }
+        await send(message)
+    except Exception:
+        # The browser left while the summary was being made: nothing to do,
+        # the recording and transcript were already saved.
+        logger.info("Client left before the summary was sent")
 
 
 @router.websocket("/api/transcribe/stream")
@@ -79,7 +120,9 @@ async def transcribe_stream(websocket: WebSocket) -> None:
         session.stop()
         result = await worker
         await send({"type": "complete", **result})
-        await websocket.close()
+        await send_summary(send, result["text"])
+        with contextlib.suppress(Exception):
+            await websocket.close()
     except WebSocketDisconnect:
         # The browser went away: keep what was recorded and transcribed.
         worker.cancel()

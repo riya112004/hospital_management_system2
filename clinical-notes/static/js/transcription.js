@@ -1,11 +1,34 @@
 const startButton = document.querySelector("#start");
 const stopButton = document.querySelector("#stop");
-const languageSelect = document.querySelector("#language");
 const statusText = document.querySelector("#status");
 const transcriptBox = document.querySelector("#transcript");
 const playback = document.querySelector("#playback");
 const recordingAudio = document.querySelector("#recording-audio");
+const summaryCard = document.querySelector("#summary");
+const summaryBody = document.querySelector("#summary-body");
 
+// Sections of the consultation summary, in display order.
+const SUMMARY_SECTIONS = [
+  ["symptoms", "Symptoms"],
+  ["history", "History"],
+  ["examination", "Examination"],
+  ["diagnosis", "Diagnosis"],
+  ["medicines", "Medicines"],
+  ["testsAdvised", "Tests advised"],
+  ["advice", "Advice"],
+  ["followUp", "Follow-up"],
+];
+const MEDICINE_COLUMNS = [
+  ["name", "Name"],
+  ["dose", "Dose"],
+  ["frequency", "Frequency"],
+  ["duration", "Duration"],
+  ["instructions", "Instructions"],
+];
+
+// Conversations mix Hindi and English: "auto" transcribes both, Hindi in
+// Devanagari and English in Latin script.
+const LANGUAGE = "auto";
 const LANGUAGE_NAMES = { hi: "Hindi + English", en: "English" };
 const TRANSCRIPTION_SERVER_URL = "http://5.161.122.193:8001";
 let mediaStream;
@@ -17,6 +40,7 @@ let completed = false;
 // Batches in order: provisional text first, replaced when final.
 let batches = [];
 let partialText = "";
+let summaryPending = false;
 
 function recordingAudioUrl(audioUrl) {
   const serverUrl = new URL(TRANSCRIPTION_SERVER_URL);
@@ -56,6 +80,64 @@ function hideSavedRecording() {
   recordingAudio.removeAttribute("src");
   recordingAudio.load();
   playback.hidden = true;
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function showSummaryMessage(text, state) {
+  summaryBody.replaceChildren(element("p", text, `summary-message ${state}`));
+  summaryCard.hidden = false;
+}
+
+function hideSummary() {
+  summaryPending = false;
+  summaryBody.replaceChildren();
+  summaryCard.hidden = true;
+}
+
+function medicinesTable(medicines) {
+  const table = element("table", undefined, "summary-medicines");
+  const headRow = element("tr");
+  for (const [, label] of MEDICINE_COLUMNS) headRow.append(element("th", label));
+  table.append(element("thead"), element("tbody"));
+  table.tHead.append(headRow);
+  for (const medicine of medicines) {
+    const row = element("tr");
+    for (const [key] of MEDICINE_COLUMNS) {
+      row.append(element("td", (medicine?.[key] || "").trim() || "—"));
+    }
+    table.tBodies[0].append(row);
+  }
+  return table;
+}
+
+// Built with textContent only: the summary is model output.
+function renderSummary(summary) {
+  const list = element("dl", undefined, "summary-sections");
+  for (const [key, label] of SUMMARY_SECTIONS) {
+    const items = Array.isArray(summary?.[key]) ? summary[key] : [];
+    const value = element("dd");
+    if (items.length === 0) {
+      value.append(element("span", "Not mentioned", "summary-empty"));
+    } else if (key === "medicines") {
+      value.append(medicinesTable(items));
+    } else {
+      const bullets = element("ul");
+      for (const item of items) bullets.append(element("li", String(item)));
+      value.append(bullets);
+    }
+    list.append(element("dt", label), value);
+  }
+  summaryBody.replaceChildren(
+    list,
+    element("p", "AI draft — verify against the transcript.", "summary-note"),
+  );
+  summaryCard.hidden = false;
 }
 
 function renderTranscript() {
@@ -132,7 +214,22 @@ function handleMessage(message) {
           "error",
         );
       }
+      // The connection stays open for the summary; a new recording can
+      // start meanwhile (it closes this connection and drops the summary).
+      resetControls();
       break;
+    case "summary_pending":
+      summaryPending = true;
+      showSummaryMessage("Generating summary… this can take a minute or two.", "working");
+      return;
+    case "summary":
+      summaryPending = false;
+      renderSummary(message.summary);
+      return;
+    case "summary_error":
+      summaryPending = false;
+      showSummaryMessage(`Summary unavailable: ${message.detail}`, "error");
+      return;
     case "error":
       setStatus(message.detail, "error");
       return;
@@ -166,6 +263,12 @@ async function startRecording() {
   }
 
   startButton.disabled = true;
+  // A previous connection may still be waiting for its summary: drop it, so
+  // its summary never appears under the new recording.
+  const previous = socket;
+  socket = undefined;
+  previous?.close();
+  hideSummary();
   setStatus("Requesting microphone access...");
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({
@@ -198,15 +301,25 @@ async function startRecording() {
   partialText = "";
   renderTranscript();
   hideSavedRecording();
+  hideSummary();
 
-  ws.addEventListener("message", (event) => handleMessage(JSON.parse(event.data)));
+  // Only the latest connection updates the page: an older one may still be
+  // open waiting for its summary.
+  ws.addEventListener("message", (event) => {
+    if (ws === socket) handleMessage(JSON.parse(event.data));
+  });
   ws.addEventListener("close", () => {
+    if (ws !== socket) return;
     if (!completed && statusText.dataset.state !== "error") {
       setStatus("The connection to the server was lost. The audio so far was saved.", "error");
     }
+    if (summaryPending) {
+      showSummaryMessage("Summary unavailable: the connection to the server closed.", "error");
+      summaryPending = false;
+    }
     resetControls();
   });
-  ws.send(JSON.stringify({ type: "start", language: languageSelect.value }));
+  ws.send(JSON.stringify({ type: "start", language: LANGUAGE }));
 
   sourceNode = audioContext.createMediaStreamSource(mediaStream);
   workletNode = new AudioWorkletNode(audioContext, "pcm-capture");

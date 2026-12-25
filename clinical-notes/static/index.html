@@ -19,11 +19,7 @@
       </header>
 
       <section class="recorder" aria-label="Audio recorder">
-        <label for="language">Spoken language</label>
-        <select id="language">
-          <option value="auto">Hindi + English (mixed)</option>
-          <option value="en">English only (Hindi speech would be translated)</option>
-        </select>
+        <p class="language-note">Language: Hindi + English (mixed)</p>
 
         <div class="controls">
           <button id="start" type="button">Start recording</button>
@@ -41,6 +37,11 @@
           aria-labelledby="transcript-label"
           data-placeholder="Your transcript will appear here as you speak."
         ></div>
+
+        <section id="summary" class="summary" aria-labelledby="summary-title" aria-live="polite" hidden>
+          <h2 id="summary-title">Consultation summary</h2>
+          <div id="summary-body"></div>
+        </section>
 
         <div id="playback" class="playback" hidden>
           <label for="recording-audio">Saved recording</label>

@@ -168,3 +168,93 @@ button:disabled {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Consultation summary under the transcript. */
+.summary {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #cbd9dc;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.summary[hidden] {
+  display: none;
+}
+
+.summary h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.summary-sections {
+  display: grid;
+  grid-template-columns: minmax(110px, max-content) 1fr;
+  gap: 8px 16px;
+  margin: 0;
+}
+
+.summary-sections dt {
+  font-weight: 600;
+}
+
+.summary-sections dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.summary-sections ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.summary-empty {
+  color: #8a99a3;
+}
+
+.summary-medicines {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.summary-medicines th,
+.summary-medicines td {
+  padding: 4px 8px;
+  border: 1px solid #cbd9dc;
+  text-align: left;
+  vertical-align: top;
+}
+
+.summary-medicines th {
+  background: #f3f7f8;
+}
+
+.summary-note {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #6b7c88;
+}
+
+.summary-message {
+  margin: 0;
+}
+
+.summary-message.working {
+  color: #6b7c88;
+}
+
+.summary-message.error {
+  color: #b42332;
+}
+
+@media (max-width: 560px) {
+  .summary-sections {
+    grid-template-columns: 1fr;
+  }
+
+  .summary-sections dt {
+    margin-top: 6px;
+  }
+}

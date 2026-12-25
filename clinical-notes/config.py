@@ -114,3 +114,17 @@ ALLOWED_AUDIO_TYPES = {
     "audio/x-m4a": "m4a",
     "audio/x-wav": "wav",
 }
+
+
+# Consultation summary: after a live recording, a local Ollama model turns the
+# transcript into a structured English summary. Names differ from the
+# discharge summary's OLLAMA_* so the two features are configured separately.
+SUMMARY_ENABLED = _env_bool("CLINICAL_SUMMARY_ENABLED", True)
+SUMMARY_OLLAMA_HOST = os.environ.get(
+    "CLINICAL_SUMMARY_OLLAMA_HOST", "http://localhost:11434"
+).rstrip("/")
+# About 4B parameters reads mixed Hindi and English far better than the tiny
+# models; larger ones are more accurate but slower on a CPU-only server.
+SUMMARY_MODEL = os.environ.get("CLINICAL_SUMMARY_MODEL", "qwen3:4b")
+# On CPU a summary can take a few minutes, including loading the model.
+SUMMARY_TIMEOUT_SECONDS = _env_float("CLINICAL_SUMMARY_TIMEOUT", 300.0)
