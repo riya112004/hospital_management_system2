@@ -36,9 +36,16 @@ UPLOAD_BATCH_SIZE = int(os.environ.get("UPLOAD_BATCH_SIZE", "4"))
 # tokens for prompt plus output, so the prompt is kept short.
 # English words inside Hindi sentences stay in Latin script, as here.
 HINDI_PROMPT = "डॉक्टर और मरीज़ की बातचीत। Doctor, मुझे fever और headache है। दवाई Paracetamol।"
-# With language "auto", English is used only when it clearly dominates the
-# speech; mixed Hindi-English speech is transcribed as Hindi. Whisper never
-# picks a third language.
+# What language "auto" decodes as. Conversations mix Hindi and English, and
+# "hi" with the prompt above writes both correctly: Hindi in Devanagari,
+# English sentences in Latin script. Decoding as English is the dangerous
+# choice: Whisper then translates the Hindi into English or loops on it, and
+# per-batch detection picked English for mixed speech in testing. "hi" also
+# skips a detection pass per decode. Set "detect" to choose Hindi or English
+# for each piece of audio instead.
+AUTO_LANGUAGE = os.environ.get("AUTO_LANGUAGE", "hi")
+# With AUTO_LANGUAGE "detect", English is used only when it clearly dominates
+# the speech. Whisper never picks a third language.
 ENGLISH_SHARE_THRESHOLD = float(os.environ.get("ENGLISH_SHARE_THRESHOLD", "0.8"))
 # Hindi needs about 11 Whisper tokens per second of speech (99th percentile:
 # 21). Capping output well above that stops runaway repetition loops.

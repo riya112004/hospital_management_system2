@@ -6,6 +6,7 @@ const transcriptBox = document.querySelector("#transcript");
 const playback = document.querySelector("#playback");
 const recordingAudio = document.querySelector("#recording-audio");
 
+const LANGUAGE_NAMES = { hi: "Hindi + English", en: "English" };
 const TRANSCRIPTION_SERVER_URL = "http://5.161.122.193:8001";
 let mediaStream;
 let audioContext;
@@ -122,7 +123,7 @@ function handleMessage(message) {
         showSavedRecording(message.audio_url);
         setStatus(
           message.text
-            ? `Transcription complete (${message.language || "language unknown"}).`
+            ? `Transcription complete (${LANGUAGE_NAMES[message.language] || message.language || "language unknown"}).`
             : "No speech was detected.",
         );
       } catch (error) {

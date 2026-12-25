@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar
 import numpy as np
 
 from config import (
+    AUTO_LANGUAGE,
     ENGLISH_SHARE_THRESHOLD,
     FINAL_BEAM_SIZE,
     HINDI_PROMPT,
@@ -219,6 +220,21 @@ def choose_language(model: WhisperModel, audio: np.ndarray) -> tuple[str, float]
     return "hi", 1.0 - share
 
 
+def resolve_language(
+    model: WhisperModel, audio: np.ndarray, language: str | None
+) -> tuple[str, float]:
+    """The language to decode as, and how sure that choice is.
+
+    `language` None means "auto": decoded as AUTO_LANGUAGE (mixed Hindi and
+    English by default), or detected when AUTO_LANGUAGE is "detect".
+    """
+    if language is not None:
+        return language, 1.0
+    if AUTO_LANGUAGE == "detect":
+        return choose_language(model, audio)
+    return AUTO_LANGUAGE, 1.0
+
+
 def transcribe_audio_file(
     audio_path: Path,
     *,
@@ -234,7 +250,7 @@ def transcribe_audio_file(
     audio = decode_audio(str(audio_path), sampling_rate=SAMPLE_RATE)
     with _FINAL_LOCK:
         if language is None:
-            language, _ = choose_language(get_whisper_model(), audio)
+            language, _ = resolve_language(get_whisper_model(), audio, language)
         segments, _ = get_batched_pipeline().transcribe(
             audio,
             vad_filter=True,
@@ -260,9 +276,7 @@ def transcribe_final_chunk(
     """
     with _stream_lock():
         model = get_stream_model()
-        confidence = 1.0
-        if language is None:
-            language, confidence = choose_language(model, audio)
+        language, confidence = resolve_language(model, audio, language)
         segments, _ = model.transcribe(
             audio,
             vad_filter=True,
@@ -277,8 +291,7 @@ def transcribe_partial_chunk(audio: np.ndarray, *, language: str | None) -> str:
     """Quick provisional text. The caller only passes audio with speech."""
     with _PARTIAL_LOCK:
         model = get_partial_model()
-        if language is None:
-            language, _ = choose_language(model, audio)
+        language, _ = resolve_language(model, audio, language)
         segments, _ = model.transcribe(
             audio,
             beam_size=1,
