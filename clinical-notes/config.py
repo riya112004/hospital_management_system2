@@ -21,7 +21,7 @@ CHUNK_SIZE = 1024 * 1024
 WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "large-v3")
 # Models are downloaded to and loaded from this folder.
 MODEL_DIR = Path(os.environ.get("CLINICAL_MODEL_DIR", APP_DIR.parent / ".models"))
-WHISPER_CPU_THREADS = os.cpu_count() or 4
+CPU_COUNT = os.cpu_count() or 4
 # Greedy decoding: beam search multiplies large-v3's CPU cost on Hindi.
 FINAL_BEAM_SIZE = int(os.environ.get("FINAL_BEAM_SIZE", "1"))
 # Uploaded files are split by voice activity and decoded in batches.
@@ -51,14 +51,26 @@ STREAM_SAMPLE_RATE = 16000
 # about twice as slow. The final text always comes from WHISPER_MODEL_SIZE.
 PARTIAL_MODEL_SIZE = "tiny"        # provisional transcription
 PARTIAL_CPU_THREADS = int(os.environ.get("PARTIAL_CPU_THREADS", "2"))
+# The accurate model gets the remaining cores. Giving it every core as well
+# oversubscribes the CPU and starves the fast model, so live words lag far
+# behind the speaker while large-v3 is busy.
+WHISPER_CPU_THREADS = int(
+    os.environ.get(
+        "WHISPER_CPU_THREADS", max(1, CPU_COUNT - PARTIAL_CPU_THREADS)
+    )
+)
 # The accurate model replaces them, one batch of speech at a time.
 STREAM_FINAL_BEAM_SIZE = int(os.environ.get("STREAM_FINAL_BEAM_SIZE", "1"))
 # Re-run the provisional pass after at least this much new audio.
-PARTIAL_STEP_SECONDS = _env_float("PARTIAL_STEP_SECONDS", 0.5)
-# Batches end at pauses. Whisper decodes up to 30 s at a time, so longer
-# batches use the CPU better; shorter ones return final text sooner.
-BATCH_TARGET_SECONDS = _env_float("BATCH_TARGET_SECONDS", 12.0)
-BATCH_MAX_SECONDS = _env_float("BATCH_MAX_SECONDS", 28.0)
+PARTIAL_STEP_SECONDS = _env_float("PARTIAL_STEP_SECONDS", 0.4)
+# Live audio is split at pauses into short segments. The fast model only ever
+# re-reads the current segment, so its cost per update stays small and words
+# keep up with the speaker.
+BATCH_TARGET_SECONDS = _env_float("BATCH_TARGET_SECONDS", 4.0)
+BATCH_MAX_SECONDS = _env_float("BATCH_MAX_SECONDS", 8.0)
+# Whisper always encodes a 30 s window, so the accurate model merges every
+# segment waiting in its queue, up to this length, into one decode.
+FINAL_MERGE_SECONDS = _env_float("FINAL_MERGE_SECONDS", 28.0)
 # A gap at least this long is a safe place to cut between words.
 MIN_PAUSE_SECONDS = _env_float("MIN_PAUSE_SECONDS", 0.5)
 # After a pause this long, finalize what was said even if the batch is short.

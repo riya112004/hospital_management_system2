@@ -6,6 +6,7 @@ const transcriptBox = document.querySelector("#transcript");
 const playback = document.querySelector("#playback");
 const recordingAudio = document.querySelector("#recording-audio");
 
+const TRANSCRIPTION_SERVER_URL = "http://5.161.122.193:8001";
 let mediaStream;
 let audioContext;
 let sourceNode;
@@ -15,6 +16,15 @@ let completed = false;
 // Batches in order: provisional text first, replaced when final.
 let batches = [];
 let partialText = "";
+
+function recordingAudioUrl(audioUrl) {
+  const serverUrl = new URL(TRANSCRIPTION_SERVER_URL);
+  const url = new URL(audioUrl, serverUrl);
+  if (url.origin !== serverUrl.origin || !url.pathname.startsWith("/static/recordings/")) {
+    throw new Error("The server returned an invalid recording URL.");
+  }
+  return url.href;
+}
 
 function setStatus(message, state = "ready") {
   statusText.textContent = message;
@@ -33,8 +43,10 @@ function stopMicrophone() {
 }
 
 function showSavedRecording(audioUrl) {
-  if (!audioUrl) return;
-  recordingAudio.src = audioUrl;
+  if (typeof audioUrl !== "string" || !audioUrl.trim()) {
+    throw new Error("The server did not return a saved recording URL.");
+  }
+  recordingAudio.src = recordingAudioUrl(audioUrl);
   playback.hidden = false;
 }
 
@@ -77,9 +89,16 @@ function handleMessage(message) {
       batches[message.seq] = { text: message.text, final: false };
       partialText = "";
       break;
-    case "final":
+    case "final": {
+      // One accurate decode may cover several short batches: its text
+      // replaces the first and the others are cleared.
+      const through = Number.isInteger(message.through) ? message.through : message.seq;
       batches[message.seq] = { text: message.text, final: true };
+      for (let seq = message.seq + 1; seq <= through; seq += 1) {
+        batches[seq] = { text: "", final: true };
+      }
       break;
+    }
     case "partial":
       partialText = message.text;
       break;
@@ -87,12 +106,19 @@ function handleMessage(message) {
       completed = true;
       batches = [{ text: message.text, final: true }];
       partialText = "";
-      showSavedRecording(message.audio_url);
-      setStatus(
-        message.text
-          ? `Transcription complete (${message.language || "language unknown"}).`
-          : "No speech was detected.",
-      );
+      try {
+        showSavedRecording(message.audio_url);
+        setStatus(
+          message.text
+            ? `Transcription complete (${message.language || "language unknown"}).`
+            : "No speech was detected.",
+        );
+      } catch (error) {
+        setStatus(
+          `Transcription completed, but the saved recording could not be opened: ${error.message}`,
+          "error",
+        );
+      }
       break;
     case "error":
       setStatus(message.detail, "error");
@@ -104,8 +130,7 @@ function handleMessage(message) {
 }
 
 function openSocket() {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${protocol}//${window.location.host}/api/transcribe/stream`);
+  const ws = new WebSocket("ws://5.161.122.193:8001/api/transcribe/stream");
   ws.binaryType = "arraybuffer";
   return new Promise((resolve, reject) => {
     ws.addEventListener("open", () => resolve(ws), { once: true });
@@ -192,6 +217,13 @@ async function startRecording() {
 
 startButton.addEventListener("click", () => {
   void startRecording();
+});
+
+recordingAudio.addEventListener("error", () => {
+  setStatus(
+    "The saved recording could not be loaded from the transcription server.",
+    "error",
+  );
 });
 
 stopButton.addEventListener("click", () => {

@@ -77,14 +77,14 @@ def choose_cut(
     speech: list[tuple[int, int]],
     *,
     stopping: bool,
-    final_idle: bool,
 ) -> Cut | None:
     """Decide whether to close a batch now, and where.
 
-    `audio` is everything not yet in a batch. Batches grow towards the target
-    length while the final model is busy: fewer, fuller batches keep the CPU
-    cost per second of speech low. After a long pause the batch closes early
-    so final text appears soon after the speaker stops.
+    `audio` is everything not yet in a batch. Batches are kept short so the
+    fast model, which re-reads all unbatched audio on every update, stays
+    quick. The final lane merges queued batches into one decode, so short
+    batches do not raise the accurate model's cost. After a long pause the
+    batch closes at once so its text is settled soon after the speaker stops.
     """
     length = len(audio)
 
@@ -112,12 +112,11 @@ def choose_cut(
     target = int(BATCH_TARGET_SECONDS * SR)
     limit = int(BATCH_MAX_SECONDS * SR)
 
-    if final_idle:
-        if trailing >= LONG_PAUSE_SECONDS * SR:
-            return cut_at(candidates[-1])
-        ready = [point for point in candidates if target <= point <= limit]
-        if ready:
-            return cut_at(max(ready))
+    if trailing >= LONG_PAUSE_SECONDS * SR:
+        return cut_at(candidates[-1])
+    ready = [point for point in candidates if target <= point <= limit]
+    if ready:
+        return cut_at(max(ready))
 
     if length >= limit:
         fits = [
