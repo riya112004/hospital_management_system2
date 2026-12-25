@@ -16,9 +16,13 @@ APP_TITLE = "Hindi and English Transcription"
 APP_DESCRIPTION = "Record audio and transcribe it locally."
 MAX_AUDIO_BYTES = 100 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
-# Whisper large-v3 gives the final text: it handles Hindi, Hinglish and English
-# medical terms far better than "small", at a higher CPU and RAM cost.
-WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "large-v3")
+# Conversations mix Hindi and English, so a multilingual model is used: it
+# writes Hindi in Devanagari and English words in Latin script. Hindi-only
+# fine-tunes write English sentences in Devanagari ("आई एम प्रिस्क्राइबिंग").
+# large-v3-turbo (OpenAI's latest Whisper) has large-v3's encoder with a
+# 4-layer decoder instead of 32, so it decodes several times faster with
+# close to large-v3 accuracy. Set "large-v3" for the slower original.
+WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "large-v3-turbo")
 # Models are downloaded to and loaded from this folder.
 MODEL_DIR = Path(os.environ.get("CLINICAL_MODEL_DIR", APP_DIR.parent / ".models"))
 CPU_COUNT = os.cpu_count() or 4
@@ -30,7 +34,8 @@ UPLOAD_BATCH_SIZE = int(os.environ.get("UPLOAD_BATCH_SIZE", "4"))
 # and test names in English. Whisper continues in the style of its prompt.
 # Devanagari costs about one token per character and Whisper allows only 448
 # tokens for prompt plus output, so the prompt is kept short.
-HINDI_PROMPT = "डॉक्टर और मरीज़ की बातचीत। दवाई जैसे Paracetamol।"
+# English words inside Hindi sentences stay in Latin script, as here.
+HINDI_PROMPT = "डॉक्टर और मरीज़ की बातचीत। Doctor, मुझे fever और headache है। दवाई Paracetamol।"
 # With language "auto", English is used only when it clearly dominates the
 # speech; mixed Hindi-English speech is transcribed as Hindi. Whisper never
 # picks a third language.
@@ -46,26 +51,39 @@ def _env_float(name: str, default: float) -> float:
 
 # Real-time streaming. The browser sends 16 kHz mono 16-bit PCM over WebSocket.
 STREAM_SAMPLE_RATE = 16000
-# A fast model shows provisional words while the user speaks. On a 4-core
-# CPU "tiny" shows words within a few seconds; "base" is more accurate but
-# about twice as slow. The final text always comes from WHISPER_MODEL_SIZE.
-PARTIAL_MODEL_SIZE = "tiny"        # provisional transcription
+def _env_bool(name: str, default: bool) -> bool:
+    return os.environ.get(name, str(default)).strip().lower() in {"1", "true", "yes"}
+
+
+# Model that writes live-stream text. By default the same model as uploads,
+# sharing one copy in memory. If the server's CPU cannot keep up (text falls
+# further behind the longer people talk), a smaller multilingual model such
+# as "small" or "medium" is faster at some cost in Hindi accuracy.
+STREAM_MODEL = os.environ.get("STREAM_MODEL", WHISPER_MODEL_SIZE)
+# Optional quick provisional words from a second, tiny model. Off by default:
+# "tiny" cannot write Hindi (it produced syllable loops such as "पाई पर प")
+# and its decodes take CPU away from the model above.
+LIVE_PARTIALS = _env_bool("LIVE_PARTIALS", False)
+PARTIAL_MODEL_SIZE = os.environ.get("PARTIAL_MODEL_SIZE", "tiny")
 PARTIAL_CPU_THREADS = int(os.environ.get("PARTIAL_CPU_THREADS", "2"))
-# The accurate model gets the remaining cores. Giving it every core as well
-# oversubscribes the CPU and starves the fast model, so live words lag far
-# behind the speaker while large-v3 is busy.
-WHISPER_CPU_THREADS = int(
+# Threads per model. Without live partials the stream model gets every core;
+# with them it leaves PARTIAL_CPU_THREADS free, so the two never fight over
+# the same cores.
+WHISPER_CPU_THREADS = int(os.environ.get("WHISPER_CPU_THREADS", CPU_COUNT))
+STREAM_CPU_THREADS = int(
     os.environ.get(
-        "WHISPER_CPU_THREADS", max(1, CPU_COUNT - PARTIAL_CPU_THREADS)
+        "STREAM_CPU_THREADS",
+        max(1, CPU_COUNT - PARTIAL_CPU_THREADS) if LIVE_PARTIALS else CPU_COUNT,
     )
 )
 # The accurate model replaces them, one batch of speech at a time.
 STREAM_FINAL_BEAM_SIZE = int(os.environ.get("STREAM_FINAL_BEAM_SIZE", "1"))
-# Re-run the provisional pass after at least this much new audio.
+# Look for pauses (and, with live partials, update them) after this much new
+# audio.
 PARTIAL_STEP_SECONDS = _env_float("PARTIAL_STEP_SECONDS", 0.4)
-# Live audio is split at pauses into short segments. The fast model only ever
-# re-reads the current segment, so its cost per update stays small and words
-# keep up with the speaker.
+# Live audio is split at pauses into short segments, so text for what was
+# just said can start as soon as the speaker pauses. With live partials, the
+# fast model only re-reads the current segment, keeping each update cheap.
 BATCH_TARGET_SECONDS = _env_float("BATCH_TARGET_SECONDS", 4.0)
 BATCH_MAX_SECONDS = _env_float("BATCH_MAX_SECONDS", 8.0)
 # Whisper always encodes a 30 s window, so the accurate model merges every

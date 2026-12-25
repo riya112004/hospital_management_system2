@@ -11,11 +11,14 @@ from config import (
     ENGLISH_SHARE_THRESHOLD,
     FINAL_BEAM_SIZE,
     HINDI_PROMPT,
+    LIVE_PARTIALS,
     MAX_TOKENS_PER_SECOND,
     MODEL_DIR,
     PARTIAL_CPU_THREADS,
     PARTIAL_MODEL_SIZE,
+    STREAM_CPU_THREADS,
     STREAM_FINAL_BEAM_SIZE,
+    STREAM_MODEL,
     UPLOAD_BATCH_SIZE,
     WHISPER_CPU_THREADS,
     WHISPER_MODEL_SIZE,
@@ -33,10 +36,13 @@ WINDOW_SECONDS = 30
 # Whisper's limit for prompt and generated tokens together.
 MAX_WHISPER_TOKENS = 448
 
-# One lock per model: the accurate and the fast model can run side by side,
-# but each model decodes one request at a time to keep CPU use predictable.
+# One lock per model: different models can run side by side, but each model
+# decodes one request at a time to keep CPU use predictable.
 _FINAL_LOCK = Lock()
+_STREAM_LOCK = Lock()
 _PARTIAL_LOCK = Lock()
+# Streaming with the upload model shares that model's instance and lock.
+_STREAM_IS_FINAL = STREAM_MODEL == WHISPER_MODEL_SIZE
 _LOAD_LOCK = Lock()
 _models: dict[str, Any] = {}
 
@@ -68,6 +74,30 @@ def get_whisper_model() -> WhisperModel:
     return _load_once("final", create)
 
 
+def get_stream_model() -> WhisperModel:
+    """The model that writes live-stream text."""
+    if _STREAM_IS_FINAL:
+        return get_whisper_model()
+
+    def create() -> WhisperModel:
+        from faster_whisper import WhisperModel
+
+        return WhisperModel(
+            STREAM_MODEL,
+            device="auto",
+            compute_type="int8",
+            cpu_threads=max(1, STREAM_CPU_THREADS),
+            num_workers=1,
+            download_root=str(MODEL_DIR),
+        )
+
+    return _load_once("stream", create)
+
+
+def _stream_lock() -> Lock:
+    return _FINAL_LOCK if _STREAM_IS_FINAL else _STREAM_LOCK
+
+
 def get_batched_pipeline() -> BatchedInferencePipeline:
     def create() -> BatchedInferencePipeline:
         from faster_whisper import BatchedInferencePipeline
@@ -96,23 +126,30 @@ def get_partial_model() -> WhisperModel:
 
 
 def preload_models() -> None:
-    """Load both models and run each once, so the first user does not wait."""
+    """Load the models and run each once, so the first user does not wait.
+
+    The streaming models load first: a live session should not wait for the
+    much larger upload model.
+    """
     try:
         silence = np.zeros(16000, dtype=np.float32)
-        for model, lock in (
-            (get_whisper_model(), _FINAL_LOCK),
-            (get_partial_model(), _PARTIAL_LOCK),
-        ):
+        # The voice activity model used to split live audio into batches.
+        from audio_chunking import find_speech
+
+        find_speech(silence)
+        models = [(get_stream_model, _stream_lock())]
+        if LIVE_PARTIALS:
+            models.append((get_partial_model, _PARTIAL_LOCK))
+        if not _STREAM_IS_FINAL:
+            models.append((get_whisper_model, _FINAL_LOCK))
+        for load, lock in models:
+            model = load()
             with lock:
                 segments, _ = model.transcribe(
                     silence, language="en", beam_size=1, without_timestamps=True
                 )
                 list(segments)
         get_batched_pipeline()
-        # The voice activity model used to split live audio into batches.
-        from audio_chunking import find_speech
-
-        find_speech(silence)
         logger.info("Transcription models are loaded")
     except Exception:
         # A failed preload is not fatal: requests load the models on demand
@@ -215,13 +252,14 @@ def transcribe_final_chunk(
     language: str | None,
     context: str = "",
 ) -> tuple[str, str, float]:
-    """Accurate text for one batch, its language and how sure that choice is.
+    """Accurate text for streamed audio, its language and how sure that
+    choice is.
 
     `context` is the end of the text already finalized, so terms and
     spelling stay consistent from one batch to the next.
     """
-    with _FINAL_LOCK:
-        model = get_whisper_model()
+    with _stream_lock():
+        model = get_stream_model()
         confidence = 1.0
         if language is None:
             language, confidence = choose_language(model, audio)

@@ -3,8 +3,9 @@
 Audio flows through two lanes:
 
 * The batch lane keeps the audio that is not yet in a batch. About every
-  half second it finds speech, closes a batch at a pause when one is due, and
-  shows quick provisional text from the fast model.
+  half second it finds speech and closes a batch at a pause when one is due.
+  With LIVE_PARTIALS on, it also shows quick provisional text from a fast
+  model; otherwise a new batch is announced with empty pending text.
 * The final lane takes closed batches in order and replaces their
   provisional text with accurate text from the main model. It merges every
   batch waiting in its queue into one decode, so it catches up in a single
@@ -32,6 +33,7 @@ from starlette.websockets import WebSocketDisconnect
 import audio_chunking
 from config import (
     FINAL_MERGE_SECONDS,
+    LIVE_PARTIALS,
     MAX_AUDIO_BYTES,
     PARTIAL_STEP_SECONDS,
     PROMPT_CONTEXT_CHARS,
@@ -43,9 +45,6 @@ import transcription
 
 logger = logging.getLogger(__name__)
 Send = Callable[[dict[str, Any]], Awaitable[None]]
-# Keep one language for the rest of the session once a batch is clearly
-# Hindi or clearly English; until then each batch is checked on its own.
-LANGUAGE_LOCK_CONFIDENCE = 0.9
 
 
 class StreamSession:
@@ -194,6 +193,8 @@ class StreamSession:
                 await self._send({"type": "partial", "text": ""})
                 return
 
+            if not LIVE_PARTIALS:
+                continue
             speech_end = speech[-1][1] if speech else None
             if speech_end is not None and speech_end == partial_speech_end:
                 # Only silence arrived since the last update: the text is
@@ -220,7 +221,9 @@ class StreamSession:
             return  # silence is saved in the recording but not transcribed
         seq = self._next_seq
         self._next_seq += 1
-        if provisional is None:
+        if not LIVE_PARTIALS:
+            provisional = ""
+        elif provisional is None:
             provisional = await asyncio.to_thread(
                 transcription.transcribe_partial_chunk,
                 audio,
@@ -267,7 +270,7 @@ class StreamSession:
             )
             try:
                 context = self.text[-PROMPT_CONTEXT_CHARS:]
-                text, language, confidence = await asyncio.to_thread(
+                text, language, _confidence = await asyncio.to_thread(
                     transcription.transcribe_final_chunk,
                     audio,
                     language=self.language,
@@ -279,14 +282,11 @@ class StreamSession:
                 # ending the whole session.
                 logger.exception("Final transcription of batches %s-%s failed", seq, through)
                 text = " ".join(item[2] for item in items if item[2])
-                language, confidence = self._last_language, 0.0
+                language = self._last_language
+            # With "auto" the language is chosen again for every decode and
+            # never locked: conversations switch between Hindi and English,
+            # and decoding Hindi speech as English makes Whisper translate it.
             self._last_language = language
-            if (
-                self.language is None
-                and language is not None
-                and confidence >= LANGUAGE_LOCK_CONFIDENCE
-            ):
-                self.language = language
             self._finals.append(text)
             await self._send(
                 {"type": "final", "seq": seq, "through": through, "text": text}

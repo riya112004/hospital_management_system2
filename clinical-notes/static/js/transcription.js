@@ -59,11 +59,23 @@ function hideSavedRecording() {
 
 function renderTranscript() {
   const parts = [];
+  let waiting = false;
   for (const batch of batches) {
-    if (!batch?.text) continue;
+    if (!batch) continue;
+    if (!batch.text) {
+      // Speech that is still being transcribed: one marker for all of it.
+      waiting ||= !batch.final;
+      continue;
+    }
     const span = document.createElement("span");
     span.className = batch.final ? "final" : "pending";
     span.textContent = `${batch.text} `;
+    parts.push(span);
+  }
+  if (waiting) {
+    const span = document.createElement("span");
+    span.className = "pending";
+    span.textContent = "… ";
     parts.push(span);
   }
   if (partialText) {
