@@ -1,0 +1,25 @@
+{
+  "patient": {
+    "name": "Example Patient",
+    "age": 52,
+    "sex": "female"
+  },
+  "medicalHistory": [
+    {
+      "condition": "Type 2 diabetes",
+      "diagnosed": "2020"
+    }
+  ],
+  "medications": [
+    {
+      "name": "Metformin",
+      "dose": "500 mg",
+      "frequency": "twice daily"
+    }
+  ],
+  "allergies": "None known",
+  "recentVisit": {
+    "date": "2026-12-12",
+    "complaint": "Fatigue"
+  }
+}

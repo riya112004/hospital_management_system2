@@ -19,6 +19,7 @@ CLINICAL_DIR = ROOT_DIR / "clinical-notes"
 LAB_DIR = ROOT_DIR / "lab assistant"
 APPOINTMENT_DIR = ROOT_DIR / "appoinment"
 DISCHARGE_SUMMARY_DIR = ROOT_DIR / "AI Discharge Summary feature"
+PATIENT_HISTORY_DIR = ROOT_DIR / "Patient History Summary feature"
 
 
 def load_module(name: str, path: Path):
@@ -32,7 +33,13 @@ def load_module(name: str, path: Path):
 
 
 # Keep each service's original local import paths intact.
-for directory in (CLINICAL_DIR, LAB_DIR, APPOINTMENT_DIR, DISCHARGE_SUMMARY_DIR):
+for directory in (
+    CLINICAL_DIR,
+    LAB_DIR,
+    APPOINTMENT_DIR,
+    DISCHARGE_SUMMARY_DIR,
+    PATIENT_HISTORY_DIR,
+):
     service_path = str(directory)
     if service_path not in sys.path:
         sys.path.insert(0, service_path)
@@ -51,6 +58,15 @@ from discharge_summary.config import (
 )
 from discharge_summary.models import AIProcessingError, InputValidationError
 from discharge_summary.service import generate_discharge_summary
+from patient_history_summary.config import (
+    API_ENDPOINT_PATH as PATIENT_HISTORY_API_ENDPOINT_PATH,
+    MAX_REQUEST_BYTES as PATIENT_HISTORY_MAX_REQUEST_BYTES,
+)
+from patient_history_summary.models import (
+    AIProcessingError as PatientHistoryAIProcessingError,
+    InputValidationError as PatientHistoryInputValidationError,
+)
+from patient_history_summary.service import generate_patient_history_summary
 
 
 app = FastAPI(
@@ -137,6 +153,65 @@ async def create_discharge_summary(request: Request):
     except InputValidationError as exc:
         return JSONResponse({"error": str(exc)}, status_code=422)
     except AIProcessingError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=502)
+
+    return summary
+
+
+@app.post(PATIENT_HISTORY_API_ENDPOINT_PATH)
+async def create_patient_history_summary(request: Request):
+    """Generate one patient history summary from a dynamic frontend JSON payload."""
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        return JSONResponse(
+            {"error": "Content-Type must be application/json."},
+            status_code=415,
+        )
+
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_length = int(content_length)
+        except ValueError:
+            return JSONResponse(
+                {"error": "A valid Content-Length header is required."},
+                status_code=400,
+            )
+        if declared_length < 0:
+            return JSONResponse(
+                {"error": "Content-Length cannot be negative."},
+                status_code=400,
+            )
+        if declared_length > PATIENT_HISTORY_MAX_REQUEST_BYTES:
+            return JSONResponse(
+                {"error": "Request body is too large."},
+                status_code=413,
+            )
+
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > PATIENT_HISTORY_MAX_REQUEST_BYTES:
+            return JSONResponse(
+                {"error": "Request body is too large."},
+                status_code=413,
+            )
+
+    try:
+        patient_data = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JSONResponse(
+            {"error": "Request body must contain valid JSON."},
+            status_code=400,
+        )
+
+    try:
+        summary = await run_in_threadpool(
+            generate_patient_history_summary,
+            patient_data,
+        )
+    except PatientHistoryInputValidationError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=422)
+    except PatientHistoryAIProcessingError as exc:
         return JSONResponse({"error": str(exc)}, status_code=502)
 
     return summary
