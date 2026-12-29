@@ -1,8 +1,16 @@
 import json
 import logging
 import os
+from pathlib import Path
+import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from model_config import get_model
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +27,7 @@ def analyze_complaint(message):
             "AI analysis is not configured. Set the GEMINI_API_KEY environment variable."
         )
 
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    model = get_model("GEMINI_MODEL")
     logger.info("Sending request to Gemini model %s.", model)
     payload = {
         "systemInstruction": {

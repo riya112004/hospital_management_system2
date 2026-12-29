@@ -1,6 +1,12 @@
 import os
 from pathlib import Path
+import sys
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from model_config import get_model
 
 APP_DIR = Path(__file__).resolve().parent
 STATIC_DIR = APP_DIR / "static"
@@ -22,7 +28,7 @@ CHUNK_SIZE = 1024 * 1024
 # large-v3-turbo (OpenAI's latest Whisper) has large-v3's encoder with a
 # 4-layer decoder instead of 32, so it decodes several times faster with
 # close to large-v3 accuracy. Set "large-v3" for the slower original.
-WHISPER_MODEL_SIZE = os.environ.get("WHISPER_MODEL_SIZE", "large-v3-turbo")
+WHISPER_MODEL_SIZE = get_model("WHISPER_MODEL_SIZE")
 # Models are downloaded to and loaded from this folder.
 MODEL_DIR = Path(os.environ.get("CLINICAL_MODEL_DIR", APP_DIR.parent / ".models"))
 CPU_COUNT = os.cpu_count() or 4
@@ -66,12 +72,12 @@ def _env_bool(name: str, default: bool) -> bool:
 # sharing one copy in memory. If the server's CPU cannot keep up (text falls
 # further behind the longer people talk), a smaller multilingual model such
 # as "small" or "medium" is faster at some cost in Hindi accuracy.
-STREAM_MODEL = os.environ.get("STREAM_MODEL", WHISPER_MODEL_SIZE)
+STREAM_MODEL = get_model("STREAM_MODEL", WHISPER_MODEL_SIZE)
 # Optional quick provisional words from a second, tiny model. Off by default:
 # "tiny" cannot write Hindi (it produced syllable loops such as "पाई पर प")
 # and its decodes take CPU away from the model above.
 LIVE_PARTIALS = _env_bool("LIVE_PARTIALS", False)
-PARTIAL_MODEL_SIZE = os.environ.get("PARTIAL_MODEL_SIZE", "tiny")
+PARTIAL_MODEL_SIZE = get_model("PARTIAL_MODEL_SIZE")
 PARTIAL_CPU_THREADS = int(os.environ.get("PARTIAL_CPU_THREADS", "2"))
 # Threads per model. Without live partials the stream model gets every core;
 # with them it leaves PARTIAL_CPU_THREADS free, so the two never fight over
@@ -125,6 +131,6 @@ SUMMARY_OLLAMA_HOST = os.environ.get(
 ).rstrip("/")
 # About 4B parameters reads mixed Hindi and English far better than the tiny
 # models; larger ones are more accurate but slower on a CPU-only server.
-SUMMARY_MODEL = os.environ.get("CLINICAL_SUMMARY_MODEL", "qwen3:4b")
+SUMMARY_MODEL = get_model("CLINICAL_SUMMARY_MODEL")
 # On CPU a summary can take a few minutes, including loading the model.
 SUMMARY_TIMEOUT_SECONDS = _env_float("CLINICAL_SUMMARY_TIMEOUT", 300.0)

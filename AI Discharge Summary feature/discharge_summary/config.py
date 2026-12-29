@@ -1,10 +1,17 @@
 """Central configuration for the discharge summary feature."""
 
 import os
+from pathlib import Path
+import sys
 
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from model_config import MODEL_DEFAULTS, get_model
 
 OLLAMA_HOST = "http://localhost:11434"
-OLLAMA_MODEL = "qwen3:0.6b"
+OLLAMA_MODEL = MODEL_DEFAULTS["OLLAMA_MODEL"]
 OLLAMA_TIMEOUT_SECONDS = 120.0
 OLLAMA_CHAT_ENDPOINT = "/api/chat"
 OLLAMA_RESPONSE_FORMAT = "json"
@@ -26,7 +33,7 @@ def get_ollama_host(override=None):
 
 def get_ollama_model(override=None):
     """Return the model tag, allowing an argument or environment override."""
-    return override or os.environ.get("OLLAMA_MODEL") or OLLAMA_MODEL
+    return override or get_model("OLLAMA_MODEL") or OLLAMA_MODEL
 
 
 def get_ollama_timeout(override=None):

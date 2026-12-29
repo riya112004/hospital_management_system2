@@ -1,11 +1,18 @@
 import json
 import os
+from pathlib import Path
+import sys
 
 import httpx
 
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from model_config import MODEL_DEFAULTS, get_model
 
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+DEFAULT_GROQ_MODEL = MODEL_DEFAULTS["GROQ_MODEL"]
 MAX_INPUT_CHARACTERS = 100_000
 REQUIRED_SECTIONS = (
     "**1. Overall Findings**",
@@ -123,7 +130,7 @@ async def generate_doctor_summary(
             "GROQ_API_KEY is not configured. Add it to the local .env file."
         )
 
-    model = os.getenv("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip()
+    model = get_model("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip()
     if not model:
         raise AIConfigurationError("GROQ_MODEL must not be empty.")
 
