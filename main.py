@@ -74,8 +74,13 @@ app.include_router(clinical_main.app.router)
 # Preserve the existing standalone Lab Assistant API route.
 app.include_router(lab_main.app.router)
 
-# Mount the existing Flask appointment application.
+# Mount the existing Flask appointment application at both paths.
 app.mount("/appointment", WSGIMiddleware(appointment_app_module.app))
+app.mount(
+    "/api/appointment",
+    WSGIMiddleware(appointment_app_module.app),
+    name="appointment_api",
+)
 
 
 @app.post(API_ENDPOINT_PATH)
